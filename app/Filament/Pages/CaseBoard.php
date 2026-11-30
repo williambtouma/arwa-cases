@@ -22,6 +22,7 @@ use Filament\Pages\Page;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
+use Livewire\Attributes\Url;
 use RuntimeException;
 use UnitEnum;
 
@@ -47,13 +48,17 @@ class CaseBoard extends Page
     /** الحد الأقصى للكروت بكل عمود */
     protected const PER_COLUMN = 60;
 
-    // فلاتر
+    // فلاتر (محفوظة بالرابط، مثلاً ?lab=2 من تقرير المخابر)
+    #[Url]
     public ?string $branch = null;
 
+    #[Url]
     public ?string $lab = null;
 
+    #[Url]
     public ?string $doctor = null;
 
+    #[Url]
     public bool $urgentOnly = false;
 
     /** أعمدة اللوحة: المفتاح => [العنوان، الحالات، اللون] */
