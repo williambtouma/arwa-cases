@@ -6,7 +6,12 @@
         'this_year' => 'This year',
     ]])
 
-    @php($rows = $this->getRows())
+    @php
+        $rows = $this->getRows();
+        $pctColor = fn ($pct, $goodHigh = true) => $pct === null ? 'gray' : ($goodHigh
+            ? ($pct >= 90 ? 'success' : ($pct >= 70 ? 'warning' : 'danger'))
+            : ($pct <= 5 ? 'success' : ($pct <= 15 ? 'warning' : 'danger')));
+    @endphp
 
     <x-filament::section>
         <x-slot name="heading">Lab performance</x-slot>
@@ -26,11 +31,6 @@
                 </thead>
                 <tbody>
                     @forelse ($rows as $r)
-                        @php
-                            $pctColor = fn ($pct, $goodHigh = true) => $pct === null ? 'gray' : ($goodHigh
-                                ? ($pct >= 90 ? 'success' : ($pct >= 70 ? 'warning' : 'danger'))
-                                : ($pct <= 5 ? 'success' : ($pct <= 15 ? 'warning' : 'danger')));
-                        @endphp
                         <tr style="border-bottom:1px solid rgba(127,127,127,.15);">
                             <td style="padding:.6rem .5rem; white-space:nowrap;">
                                 <div style="font-weight:600;">{{ $r['lab']->name }}</div>

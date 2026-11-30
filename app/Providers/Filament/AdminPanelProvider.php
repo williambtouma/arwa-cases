@@ -10,6 +10,7 @@ use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\View\PanelsRenderHook;
 use Filament\Widgets\AccountWidget;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -27,10 +28,16 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->login()
-            ->brandName('Arwa & Ali Dental - Cases')
+            ->brandName('Arwa Dental Clinic')
+            ->brandLogo(fn () => view('filament.brand-logo'))
+            ->brandLogoHeight('2.75rem')
+            ->favicon(asset('images/favicon.png'))
             ->colors([
-                'primary' => Color::Teal,
+                // تركوازي اللوغو للأزرار والروابط، وأزرق اللوغو للمعلومات
+                'primary' => Color::hex('#13968f'),
+                'info' => Color::hex('#1f4e9c'),
             ])
+            ->renderHook(PanelsRenderHook::HEAD_END, fn () => view('filament.theme-styles'))
             ->navigationGroups([
                 'Cases',
                 'Patients',

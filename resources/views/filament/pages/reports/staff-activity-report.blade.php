@@ -6,7 +6,9 @@
         'last_month' => 'Last month',
     ]])
 
-    @php($rows = $this->getRows())
+    @php
+        $rows = $this->getRows();
+    @endphp
 
     <x-filament::section>
         <x-slot name="heading">Who did what</x-slot>
