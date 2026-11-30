@@ -13,6 +13,29 @@ class CaseStageLog extends Model
 {
     public const UPDATED_AT = null;
 
+    /** أسماء الأحداث للعرض */
+    public const EVENTS = [
+        'case.opened' => 'Case opened & job order created',
+        'job_order.created' => 'New job order created',
+        'lab.received' => 'Lab received the impression',
+        'lab.update' => 'Lab update',
+        'lab.dispatched' => 'Ready & sent with delivery',
+        'lab.impression_problem' => 'Lab reported an impression problem',
+        'clinic.received' => 'Clinic received the work',
+        'appointment.booked' => 'Appointment booked',
+        'appointment.confirmed' => 'Appointment confirmed',
+        'appointment.problem' => 'Appointment confirmation issue',
+        'appointment.no_show' => 'Patient did not attend',
+        'appointment.attended' => 'Patient attended',
+        'case.fitted' => 'Fitted - case closed',
+        'case.revision_requested' => 'Doctor requested a revision',
+        'transfer.requested' => 'Branch transfer sent',
+        'transfer.received' => 'Branch transfer received',
+        'transfer.cancelled' => 'Branch transfer cancelled',
+        'case.cancelled' => 'Case cancelled',
+        'case.reopened' => 'Case reopened',
+    ];
+
     protected $fillable = [
         'dental_case_id', 'job_order_id', 'from_status', 'to_status', 'event', 'note', 'branch_id', 'user_id',
     ];
@@ -31,6 +54,11 @@ class CaseStageLog extends Model
         // السجل دليل: ممنوع تعديله أو حذفه
         static::updating(fn () => false);
         static::deleting(fn () => false);
+    }
+
+    public function getEventLabelAttribute(): string
+    {
+        return self::EVENTS[$this->event] ?? str($this->event)->replace(['.', '_'], ' ')->ucfirst()->toString();
     }
 
     public function dentalCase(): BelongsTo

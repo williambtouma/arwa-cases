@@ -86,6 +86,22 @@ class DentalCase extends Model
         ]);
     }
 
+    /**
+     * تسجيل حدث برحلة الكيس بدون تغيير المرحلة (مثلاً تأكيد موعد)
+     */
+    public function logEvent(string $event, ?string $note = null, ?JobOrder $jobOrder = null): void
+    {
+        $this->stageLogs()->create([
+            'job_order_id' => $jobOrder?->id,
+            'from_status' => $this->status?->value,
+            'to_status' => $this->status->value,
+            'event' => $event,
+            'note' => $note,
+            'branch_id' => $this->branch_id,
+            'user_id' => auth()->id(),
+        ]);
+    }
+
     // ---------- العلاقات ----------
 
     public function patient(): BelongsTo

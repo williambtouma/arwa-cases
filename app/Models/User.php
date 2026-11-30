@@ -7,11 +7,12 @@ use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Spatie\Activitylog\Support\LogOptions;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
+use Spatie\Activitylog\Support\LogOptions;
 use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable implements FilamentUser
@@ -24,7 +25,6 @@ class User extends Authenticatable implements FilamentUser
         'password',
         'type',
         'phone',
-        'branch_id',
         'lab_id',
         'is_active',
     ];
@@ -51,9 +51,10 @@ class User extends Authenticatable implements FilamentUser
 
     // ---------- العلاقات ----------
 
-    public function branch(): BelongsTo
+    /** الفروع اللي بيشتغل فيها (ممكن أكتر من فرع) */
+    public function branches(): BelongsToMany
     {
-        return $this->belongsTo(Branch::class);
+        return $this->belongsToMany(Branch::class);
     }
 
     public function lab(): BelongsTo
@@ -89,6 +90,22 @@ class User extends Authenticatable implements FilamentUser
         return in_array($this->type, [UserType::Reception, UserType::Nurse], true);
     }
 
+    /** هل بيشتغل بهالفرع؟ */
+    public function worksAtBranch(?int $branchId): bool
+    {
+        if ($branchId === null) {
+            return false;
+        }
+
+        return $this->branches->contains('id', $branchId);
+    }
+
+    /** الفرع الافتراضي: إذا بيشتغل بفرع واحد بس */
+    public function defaultBranchId(): ?int
+    {
+        return $this->branches->count() === 1 ? $this->branches->first()->id : null;
+    }
+
     public function scopeDoctors($query)
     {
         return $query->where('type', UserType::Doctor)->where('is_active', true);
@@ -98,7 +115,7 @@ class User extends Authenticatable implements FilamentUser
     {
         return LogOptions::defaults()
             ->useLogName('users')
-            ->logOnly(['name', 'email', 'type', 'phone', 'branch_id', 'lab_id', 'is_active'])
+            ->logOnly(['name', 'email', 'type', 'phone', 'lab_id', 'is_active'])
             ->logOnlyDirty()
             ->dontLogEmptyChanges();
     }

@@ -66,12 +66,13 @@ class UserResource extends Resource
                     ->required()
                     ->live(),
                 TextInput::make('phone')->tel(),
-                Select::make('branch_id')
-                    ->label('Branch')
-                    ->relationship('branch', 'name')
+                Select::make('branches')
+                    ->label('Branches')
+                    ->relationship('branches', 'name')
+                    ->multiple()
                     ->preload()
-                    ->helperText('Reception and nurses see their branch cases by default')
-                    ->required(fn (Get $get) => in_array(static::typeOf($get), ['reception', 'nurse'], true))
+                    ->helperText('Select every branch this person works at')
+                    ->required(fn (Get $get) => in_array(static::typeOf($get), ['reception', 'nurse', 'doctor'], true))
                     ->hidden(fn (Get $get) => static::typeOf($get) === 'lab'),
                 Select::make('lab_id')
                     ->label('Lab')
@@ -101,14 +102,14 @@ class UserResource extends Resource
                 TextColumn::make('name')->searchable()->weight('bold'),
                 TextColumn::make('email')->searchable(),
                 TextColumn::make('type')->label('Type')->badge(),
-                TextColumn::make('branch.name')->label('Branch')->placeholder('-'),
+                TextColumn::make('branches.name')->label('Branches')->badge()->placeholder('-'),
                 TextColumn::make('lab.name')->label('Lab')->placeholder('-'),
                 TextColumn::make('phone')->toggleable(),
                 IconColumn::make('is_active')->label('Active')->boolean(),
             ])
             ->filters([
                 SelectFilter::make('type')->options(UserType::class),
-                SelectFilter::make('branch')->relationship('branch', 'name'),
+                SelectFilter::make('branches')->label('Branch')->relationship('branches', 'name'),
                 TernaryFilter::make('is_active')->label('Active'),
             ])
             ->recordActions([
