@@ -135,8 +135,10 @@ class DentalCaseInfolist
                         TextEntry::make('emailed_at')
                             ->label('Emailed to lab')
                             ->dateTime('d/m/Y H:i')
-                            ->description(fn (JobOrder $record) => $record->emailed_to)
                             ->placeholder('Not emailed'),
+                        TextEntry::make('emailed_to')
+                            ->label('Lab email')
+                            ->placeholder('-'),
                         TextEntry::make('pdf')
                             ->label('Job order')
                             ->state('Open PDF')
