@@ -3,6 +3,7 @@
 use App\Filament\Resources\DentalCases\DentalCaseResource;
 use App\Models\JobOrder;
 use App\Models\PushSubscription;
+use App\Services\DatabaseBackup;
 use App\Services\JobOrderPdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -61,6 +62,16 @@ Route::middleware(['web', 'auth'])->group(function () {
 
         return response()->json(['ok' => true]);
     })->name('push.unsubscribe');
+
+    // تنزيل نسخة احتياطية (للأدمن فقط)
+    Route::get('/backups/{name}/download', function (string $name) {
+        abort_unless(auth()->user()?->isAdmin(), 403);
+
+        $path = DatabaseBackup::path($name);
+        abort_unless($path !== null, 404);
+
+        return response()->download($path, basename($path), ['Content-Type' => 'application/gzip']);
+    })->where('name', '[A-Za-z0-9_.\-]+')->name('backups.download');
 
     // PDF الجوب أوردر (بس للي بيحق له يشوف الكيس)
     Route::get('/job-orders/{jobOrder}/pdf', function (JobOrder $jobOrder) {
