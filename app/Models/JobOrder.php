@@ -21,7 +21,7 @@ class JobOrder extends Model
         'is_urgent', 'call_before_start', 'try_in', 'try_in_details', 'patient_photo_sent',
         'attachments', 'cost', 'status', 'problem_reason',
         'received_by_lab_at', 'dispatched_at', 'received_at_clinic_at', 'received_at_clinic_by',
-        'fitted_at', 'created_by',
+        'fitted_at', 'emailed_at', 'emailed_to', 'created_by',
     ];
 
     protected function casts(): array
@@ -42,6 +42,7 @@ class JobOrder extends Model
             'dispatched_at' => 'datetime',
             'received_at_clinic_at' => 'datetime',
             'fitted_at' => 'datetime',
+            'emailed_at' => 'datetime',
         ];
     }
 
