@@ -15,6 +15,7 @@ use App\Models\BranchTransfer;
 use App\Models\DentalCase;
 use App\Models\JobOrder;
 use App\Models\User;
+use App\Support\CaseNotifications;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -62,6 +63,8 @@ class CaseWorkflow
             $jo->update(['status' => JobOrderStatus::Dispatched, 'dispatched_at' => now()]);
             $case->moveTo(CaseStatus::Dispatched, 'lab.dispatched', $note, $jo);
         });
+
+        CaseNotifications::dispatched($case->fresh(['patient', 'currentJobOrder.lab']));
     }
 
     /** الجوب أوردر بيتسكّر كدليل، والعيادة لازم تبعت جوب أوردر جديد بطبعة جديدة */
@@ -73,6 +76,8 @@ class CaseWorkflow
             $jo->update(['status' => JobOrderStatus::ImpressionProblem, 'problem_reason' => $reason]);
             $case->moveTo(CaseStatus::ImpressionProblem, 'lab.impression_problem', $reason, $jo);
         });
+
+        CaseNotifications::impressionProblem($case->fresh(['patient', 'doctor']), $reason);
     }
 
     // ============ العيادة ============
@@ -114,6 +119,8 @@ class CaseWorkflow
         DB::transaction(function () use ($case, $user, $previous, $reason) {
             self::assign($case, $user, 'case.reassigned', "From {$previous} to {$user->name}: {$reason}");
         });
+
+        CaseNotifications::assigned($case, $user);
     }
 
     public static function bookAppointment(DentalCase $case, array $data): void
@@ -200,6 +207,10 @@ class CaseWorkflow
             $jo?->update(['status' => JobOrderStatus::RevisionRequested]);
             $case->moveTo(CaseStatus::RevisionRequested, 'case.revision_requested', $note, $jo);
         });
+
+        if ($attendance === 'attended' && $outcome) {
+            CaseNotifications::visitOutcome($case->fresh(['patient', 'doctor']), $outcome);
+        }
     }
 
     /**
@@ -209,7 +220,7 @@ class CaseWorkflow
     {
         self::assertStatus($case, [CaseStatus::RevisionRequested, CaseStatus::ImpressionProblem]);
 
-        return DB::transaction(function () use ($case, $data) {
+        $jo = DB::transaction(function () use ($case, $data) {
             $parent = $case->currentJobOrder;
             $type = $case->status === CaseStatus::ImpressionProblem ? JobOrderType::NewImpression : JobOrderType::Revision;
 
@@ -230,6 +241,12 @@ class CaseWorkflow
 
             return $jo;
         });
+
+        // إرسال الجوب أوردر للمخبر بالإيميل (PDF) + إشعار لحسابات المخبر
+        JobOrderMailer::send($jo);
+        CaseNotifications::jobOrderCreated($jo);
+
+        return $jo;
     }
 
     // ============ التحويل بين الفروع (فقط بعد الاستلام من المخبر) ============
@@ -257,6 +274,8 @@ class CaseWorkflow
             $toName = Branch::find($toBranchId)?->name;
             $case->moveTo(CaseStatus::InTransfer, 'transfer.requested', "To {$toName}: {$reason}");
         });
+
+        CaseNotifications::transferRequested($case->fresh(['patient']), $toBranchId, $reason);
     }
 
     public static function receiveTransfer(DentalCase $case, ?string $note = null, ?int $assigneeId = null): void

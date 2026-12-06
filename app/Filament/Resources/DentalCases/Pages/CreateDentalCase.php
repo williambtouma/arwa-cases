@@ -7,6 +7,8 @@ use App\Enums\JobOrderStatus;
 use App\Enums\JobOrderType;
 use App\Filament\Resources\DentalCases\DentalCaseResource;
 use App\Models\DentalCase;
+use App\Services\JobOrderMailer;
+use App\Support\CaseNotifications;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +24,7 @@ class CreateDentalCase extends CreateRecord
         $jobOrderData = $data['job_order'] ?? [];
         unset($data['job_order']);
 
-        return DB::transaction(function () use ($data, $jobOrderData) {
+        $case = DB::transaction(function () use ($data, $jobOrderData) {
             /** @var DentalCase $case */
             $case = DentalCase::create([
                 ...$data,
@@ -51,6 +53,14 @@ class CreateDentalCase extends CreateRecord
 
             return $case;
         });
+
+        // إرسال الجوب أوردر للمخبر بالإيميل (PDF) + إشعار لحسابات المخبر
+        if ($jobOrder = $case->jobOrders()->latest('id')->first()) {
+            JobOrderMailer::send($jobOrder);
+            CaseNotifications::jobOrderCreated($jobOrder);
+        }
+
+        return $case;
     }
 
     protected function getRedirectUrl(): string

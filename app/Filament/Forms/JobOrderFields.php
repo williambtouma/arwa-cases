@@ -4,14 +4,13 @@ namespace App\Filament\Forms;
 
 use App\Enums\LabType;
 use App\Models\Lab;
-use App\Support\Teeth;
+use App\Filament\Forms\Components\ToothChart;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Forms\Components\ToggleButtons;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
@@ -49,20 +48,16 @@ class JobOrderFields
                         ->label('Finished (due date)')
                         ->native(false)
                         ->displayFormat('d/m/Y')
-                        ->afterOrEqual('sent_at')
                         ->required(),
                 ]),
 
             Section::make('Teeth')
-                ->description('Tap the teeth included in this job order (FDI numbering, same as the sheet)')
+                ->description('Tap the teeth included in this job order. Selected teeth turn teal.')
                 ->schema([
-                    ToggleButtons::make('teeth')
+                    ToothChart::make('teeth')
                         ->hiddenLabel()
-                        ->multiple()
-                        ->options(Teeth::options())
-                        ->columns(['default' => 8, 'lg' => 16])
-                        ->gridDirection('row')
-                        ->required(),
+                        ->required()
+                        ->validationMessages(['required' => 'Select at least one tooth.']),
                 ]),
 
             Section::make('Work details')

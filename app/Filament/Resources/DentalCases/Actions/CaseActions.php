@@ -11,6 +11,7 @@ use App\Models\Branch;
 use App\Models\DentalCase;
 use App\Models\User;
 use App\Services\CaseWorkflow;
+use App\Services\JobOrderMailer;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -45,7 +46,10 @@ class CaseActions
             static::newJobOrder(),
             static::receiveTransfer(),
 
+            static::printJobOrder(),
+
             ActionGroup::make([
+                static::emailJobOrder(),
                 static::reassign(),
                 static::requestTransfer(),
                 static::cancelTransfer(),
@@ -305,6 +309,49 @@ class CaseActions
             })
             ->schema([static::note()])
             ->action(static::run(fn (DentalCase $record, array $data) => CaseWorkflow::cancelTransfer($record, $data['note'] ?? null), 'Transfer cancelled'));
+    }
+
+    // ================= الجوب أوردر: طباعة وإيميل =================
+
+    protected static function printJobOrder(): Action
+    {
+        return Action::make('printJobOrder')
+            ->label('Job order PDF')
+            ->icon('heroicon-o-printer')
+            ->color('gray')
+            ->visible(fn (DentalCase $record) => $record->currentJobOrder !== null)
+            ->url(fn (DentalCase $record) => route('job-orders.pdf', $record->currentJobOrder), shouldOpenInNewTab: true);
+    }
+
+    protected static function emailJobOrder(): Action
+    {
+        return Action::make('emailJobOrder')
+            ->label(fn (DentalCase $record) => $record->currentJobOrder?->emailed_at ? 'Resend job order to lab' : 'Email job order to lab')
+            ->icon('heroicon-o-envelope')
+            ->visible(fn (DentalCase $record) => static::canCreateJobOrders()
+                && $record->currentJobOrder !== null
+                && $record->currentJobOrder->status->isLabResponsibility())
+            ->requiresConfirmation()
+            ->modalDescription(function (DentalCase $record) {
+                $jo = $record->currentJobOrder;
+                $email = $jo?->lab?->email;
+
+                if (! $email) {
+                    return 'This lab has no email. Add it from Settings → Labs first.';
+                }
+
+                return 'Send the job order PDF and images to ' . $email . '.'
+                    . ($jo->emailed_at ? ' Last sent ' . $jo->emailed_at->format('d/m/Y H:i') . '.' : '');
+            })
+            ->action(function (DentalCase $record) {
+                $sent = JobOrderMailer::send($record->currentJobOrder, automatic: false);
+
+                $sent
+                    ? Notification::make()->success()->title('Job order emailed to the lab')->send()
+                    : Notification::make()->danger()->title('Email was not sent')->body('Check the case journey for the reason.')->send();
+
+                $record->refresh();
+            });
     }
 
     // ================= الإدارة =================

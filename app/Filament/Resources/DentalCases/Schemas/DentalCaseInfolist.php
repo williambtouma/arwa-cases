@@ -8,6 +8,7 @@ use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Infolists\Components\ViewEntry;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
@@ -104,10 +105,9 @@ class DentalCaseInfolist
                             ->color(fn (JobOrder $record) => $record->isOverdue() ? 'danger' : null),
                         TextEntry::make('shade')->placeholder('-'),
                         IconEntry::make('is_urgent')->label('Urgent')->boolean(),
-                        TextEntry::make('teeth')
-                            ->badge()
-                            ->color('gray')
-                            ->placeholder('-')
+                        ViewEntry::make('teeth')
+                            ->label('Teeth')
+                            ->view('filament.infolists.tooth-chart')
                             ->columnSpanFull(),
                         TextEntry::make('work_description')
                             ->label('Work description')
@@ -132,6 +132,17 @@ class DentalCaseInfolist
                         TextEntry::make('dispatched_at')->label('Ready & sent')->dateTime('d/m/Y H:i')->placeholder('-'),
                         TextEntry::make('received_at_clinic_at')->label('Clinic received')->dateTime('d/m/Y H:i')->placeholder('-'),
                         TextEntry::make('fitted_at')->label('Fitted')->dateTime('d/m/Y H:i')->placeholder('-'),
+                        TextEntry::make('emailed_at')
+                            ->label('Emailed to lab')
+                            ->dateTime('d/m/Y H:i')
+                            ->description(fn (JobOrder $record) => $record->emailed_to)
+                            ->placeholder('Not emailed'),
+                        TextEntry::make('pdf')
+                            ->label('Job order')
+                            ->state('Open PDF')
+                            ->icon('heroicon-o-printer')
+                            ->color('primary')
+                            ->url(fn (JobOrder $record) => route('job-orders.pdf', $record), shouldOpenInNewTab: true),
                         TextEntry::make('cost')->label('Lab cost')->money('AED')->placeholder('-')
                             ->visible(fn () => auth()->user()?->isAdmin() ?? false),
                         ImageEntry::make('attachments')

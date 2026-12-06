@@ -10,8 +10,7 @@ use App\Models\Appointment;
 use App\Models\CaseAlert;
 use App\Models\DentalCase;
 use App\Models\User;
-use Filament\Actions\Action;
-use Filament\Notifications\Notification;
+use App\Support\Notifier;
 use Illuminate\Console\Command;
 
 /**
@@ -135,20 +134,14 @@ class CheckCaseAlerts extends Command
             ->where(fn ($q) => $q->where('type', UserType::Admin)->when($case->assigned_to, fn ($w) => $w->orWhere('id', $case->assigned_to)))
             ->get();
 
-        $url = route('filament.admin.resources.cases.view', ['record' => $case]);
-
-        Notification::make()
-            ->title($title)
-            ->body($body)
-            ->warning()
-            ->icon('heroicon-o-exclamation-triangle')
-            ->actions([
-                Action::make('open')
-                    ->label('Open case')
-                    ->url($url)
-                    ->markAsRead(),
-            ])
-            ->sendToDatabase($recipients);
+        // جرس التطبيق + إشعار Chrome
+        Notifier::send(
+            $recipients,
+            $title,
+            $body,
+            route('filament.admin.resources.cases.view', ['record' => $case]),
+            'warning',
+        );
 
         // بينسجّل برحلة الكيس كدليل إنه المسؤول انبلّغ
         $case->stageLogs()->create([
