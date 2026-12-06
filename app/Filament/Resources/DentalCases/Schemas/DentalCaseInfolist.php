@@ -21,6 +21,14 @@ class DentalCaseInfolist
         return $schema
             ->columns(1)
             ->components([
+                // شريط تقدّم الكيس
+                Section::make()
+                    ->schema([
+                        ViewEntry::make('progress')
+                            ->hiddenLabel()
+                            ->view('filament.infolists.case-progress'),
+                    ]),
+
                 Grid::make(['default' => 1, 'lg' => 3])
                     ->schema([
                         // العمود الأيسر: بيانات الكيس والجوب أوردرات والمواعيد
@@ -41,15 +49,10 @@ class DentalCaseInfolist
 
     protected static function caseSection(): Section
     {
-        return Section::make('Case')
+        return Section::make('Case details')
+            ->icon('heroicon-o-clipboard-document-list')
             ->columns(['default' => 2, 'md' => 4])
             ->schema([
-                TextEntry::make('status')->badge()->columnSpan(2),
-                TextEntry::make('status_changed_at')
-                    ->label('In this stage since')
-                    ->since()
-                    ->tooltip(fn (DentalCase $record) => $record->status_changed_at?->format('d/m/Y H:i'))
-                    ->columnSpan(2),
                 TextEntry::make('assignedTo.name')
                     ->label('Responsible (reception)')
                     ->icon('heroicon-o-user-circle')
@@ -86,6 +89,7 @@ class DentalCaseInfolist
     protected static function jobOrdersSection(): Section
     {
         return Section::make('Job orders')
+            ->icon('heroicon-o-beaker')
             ->description('Newest last. Revisions and new impressions are linked to the previous job order.')
             ->schema([
                 RepeatableEntry::make('jobOrders')
@@ -161,6 +165,7 @@ class DentalCaseInfolist
     protected static function appointmentsSection(): Section
     {
         return Section::make('Appointments')
+            ->icon('heroicon-o-calendar-days')
             ->visible(fn (DentalCase $record) => $record->appointments()->exists())
             ->schema([
                 RepeatableEntry::make('appointments')
@@ -180,6 +185,7 @@ class DentalCaseInfolist
     protected static function transfersSection(): Section
     {
         return Section::make('Branch transfers')
+            ->icon('heroicon-o-arrows-right-left')
             ->visible(fn (DentalCase $record) => $record->transfers()->exists())
             ->schema([
                 RepeatableEntry::make('transfers')
@@ -202,27 +208,12 @@ class DentalCaseInfolist
     protected static function journeySection(): Section
     {
         return Section::make('Case journey')
-            ->description('Every stage change: who, when, and notes')
+            ->description('Every step: who, when, and notes')
             ->icon('heroicon-o-clock')
             ->schema([
-                RepeatableEntry::make('stageLogs')
+                ViewEntry::make('journey')
                     ->hiddenLabel()
-                    ->schema([
-                        TextEntry::make('to_status')
-                            ->hiddenLabel()
-                            ->badge(),
-                        TextEntry::make('event_label')
-                            ->hiddenLabel()
-                            ->weight('bold'),
-                        TextEntry::make('note')
-                            ->hiddenLabel()
-                            ->visible(fn ($state) => filled($state)),
-                        TextEntry::make('meta')
-                            ->hiddenLabel()
-                            ->state(fn ($record) => trim(($record->user?->name ?? 'System') . ' · ' . $record->created_at?->format('d/m/Y H:i') . ($record->branch ? ' · ' . $record->branch->name : '')))
-                            ->color('gray')
-                            ->size('sm'),
-                    ]),
+                    ->view('filament.infolists.case-journey'),
             ]);
     }
 }
