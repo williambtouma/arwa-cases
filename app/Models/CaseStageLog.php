@@ -34,6 +34,12 @@ class CaseStageLog extends Model
         'transfer.cancelled' => 'Branch transfer cancelled',
         'case.cancelled' => 'Case cancelled',
         'case.reopened' => 'Case reopened',
+        'case.assigned' => 'Responsible employee assigned',
+        'case.reassigned' => 'Responsibility reassigned',
+        'alert.no_appointment' => 'Alert: no appointment booked',
+        'alert.no_rebook' => 'Alert: not rebooked after no-show',
+        'alert.unconfirmed' => 'Alert: appointment not confirmed',
+        'alert.no_visit_result' => 'Alert: visit result not recorded',
     ];
 
     protected $fillable = [

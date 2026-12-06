@@ -43,6 +43,16 @@
                         </x-filament::input.select>
                     </x-filament::input.wrapper>
                 </div>
+                <div style="min-width:180px;">
+                    <x-filament::input.wrapper>
+                        <x-filament::input.select wire:model.live="assignee">
+                            <option value="">All responsible</option>
+                            @foreach ($this->getAssigneeOptions() as $id => $name)
+                                <option value="{{ $id }}">{{ $name }}</option>
+                            @endforeach
+                        </x-filament::input.select>
+                    </x-filament::input.wrapper>
+                </div>
             @endunless
         @endunless
 
@@ -102,6 +112,7 @@
                         @php
                             $jo = $case->currentJobOrder;
                             $overdue = $jo?->isOverdue();
+                            $issue = $case->followUpIssue();
                         @endphp
                         <div
                             wire:key="case-{{ $case->id }}-{{ $case->status->value }}"
@@ -146,6 +157,18 @@
                                     {{ $case->status_changed_at?->diffForHumans(short: true) }}
                                 </span>
                             </div>
+
+                            @if ($case->assignedTo)
+                                <div style="font-size:.75rem; margin-top:.3rem;">
+                                    <span style="opacity:.6;">Responsible:</span> <strong>{{ $case->assignedTo->name }}</strong>
+                                </div>
+                            @endif
+
+                            @if ($issue)
+                                <div style="font-size:.75rem; margin-top:.25rem; color: rgb(220 38 38); font-weight:700;">
+                                    ⚠ {{ $issue }}
+                                </div>
+                            @endif
 
                             <div style="font-size:.72rem; opacity:.6; margin-top:.2rem;">
                                 {{ $case->branch?->name }}@if ($case->doctor) · {{ $case->doctor->name }}@endif

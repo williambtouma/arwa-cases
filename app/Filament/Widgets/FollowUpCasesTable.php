@@ -31,7 +31,7 @@ class FollowUpCasesTable extends TableWidget
         return $table
             ->query(fn () => DentalCaseResource::getEloquentQuery()
                 ->pendingFollowUp()
-                ->with(['patient', 'branch', 'latestAppointment'])
+                ->with(['patient', 'branch', 'latestAppointment', 'assignedTo', 'pendingAppointment'])
                 ->orderBy('status_changed_at'))
             ->defaultPaginationPageOption(10)
             ->emptyStateHeading('No cases waiting for follow-up')
@@ -46,6 +46,12 @@ class FollowUpCasesTable extends TableWidget
                     ->dateTime('d/m/Y H:i')
                     ->placeholder('Not booked'),
                 TextColumn::make('latestAppointment.confirmation')->label('Confirmation')->badge()->placeholder('-'),
+                TextColumn::make('assignedTo.name')->label('Responsible')->placeholder('-')->weight('bold'),
+                TextColumn::make('follow_up_issue')
+                    ->label('Alert')
+                    ->state(fn (DentalCase $record) => $record->followUpIssue())
+                    ->color('danger')
+                    ->placeholder('-'),
                 TextColumn::make('branch.name')->label('Branch'),
                 TextColumn::make('status_changed_at')->label('Waiting')->since()
                     ->color(fn (DentalCase $record) => $record->status_changed_at?->lt(now()->subDays(7)) ? 'danger' : null),

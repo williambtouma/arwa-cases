@@ -38,6 +38,10 @@ class AdminPanelProvider extends PanelProvider
                 'info' => Color::hex('#1f4e9c'),
             ])
             ->renderHook(PanelsRenderHook::HEAD_END, fn () => view('filament.theme-styles'))
+            // جرس الإشعارات + صوت + إشعارات Chrome
+            ->databaseNotifications()
+            ->databaseNotificationsPolling('30s')
+            ->renderHook(PanelsRenderHook::BODY_END, fn () => view('filament.notification-alerts'))
             ->navigationGroups([
                 'Cases',
                 'Patients',

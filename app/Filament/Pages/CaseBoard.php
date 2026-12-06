@@ -59,6 +59,9 @@ class CaseBoard extends Page
     public ?string $doctor = null;
 
     #[Url]
+    public ?string $assignee = null;
+
+    #[Url]
     public bool $urgentOnly = false;
 
     /** أعمدة اللوحة: المفتاح => [العنوان، الحالات، اللون] */
@@ -126,9 +129,10 @@ class CaseBoard extends Page
     protected function baseQuery(): Builder
     {
         return DentalCaseResource::getEloquentQuery()
-            ->with(['patient', 'branch', 'doctor', 'currentJobOrder.lab'])
+            ->with(['patient', 'branch', 'doctor', 'assignedTo', 'pendingAppointment', 'currentJobOrder.lab'])
             ->when($this->branch, fn (Builder $q) => $q->where('branch_id', $this->branch))
             ->when($this->doctor, fn (Builder $q) => $q->where('doctor_id', $this->doctor))
+            ->when($this->assignee, fn (Builder $q) => $q->where('assigned_to', $this->assignee))
             ->when($this->lab, fn (Builder $q) => $q->whereHas('currentJobOrder', fn (Builder $j) => $j->where('lab_id', $this->lab)))
             ->when($this->urgentOnly, fn (Builder $q) => $q->whereHas('currentJobOrder', fn (Builder $j) => $j->where('is_urgent', true)));
     }
@@ -146,6 +150,11 @@ class CaseBoard extends Page
     public function getDoctorOptions(): array
     {
         return User::query()->where('type', UserType::Doctor)->orderBy('name')->pluck('name', 'id')->all();
+    }
+
+    public function getAssigneeOptions(): array
+    {
+        return User::query()->where('type', UserType::Reception)->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all();
     }
 
     public function caseUrl(DentalCase $case): string
@@ -186,7 +195,11 @@ class CaseBoard extends Page
             Notification::make()
                 ->warning()
                 ->title('You don\'t have permission for this step')
-                ->body(in_array($transition, self::LAB_TRANSITIONS, true) ? 'Only the lab handling this job order can do it.' : 'Only clinic staff can do it.')
+                ->body(match (true) {
+                    in_array($transition, self::LAB_TRANSITIONS, true) => 'Only the lab handling this job order can do it.',
+                    $transition === 'newJobOrder' => 'Only reception, nurses or admin can send a job order.',
+                    default => 'Only reception can follow up this case.',
+                })
                 ->send();
 
             return;
@@ -220,9 +233,14 @@ class CaseBoard extends Page
 
     protected function canPerform(DentalCase $case, string $transition): bool
     {
-        return in_array($transition, self::LAB_TRANSITIONS, true)
-            ? CaseActions::isLabFor($case)
-            : CaseActions::isClinic();
+        if (in_array($transition, self::LAB_TRANSITIONS, true)) {
+            return CaseActions::isLabFor($case);
+        }
+
+        // النيرس بتعمل جوب أوردر بس، وباقي المتابعة للاستقبال
+        return $transition === 'newJobOrder'
+            ? CaseActions::canCreateJobOrders()
+            : CaseActions::isReception();
     }
 
     public function moveCaseAction(): Action
@@ -250,7 +268,7 @@ class CaseBoard extends Page
                     default => [],
                 };
             })
-            ->schema(fn (array $arguments) => $this->transitionSchema($arguments['transition'] ?? null))
+            ->schema(fn (array $arguments) => $this->transitionSchema($arguments['transition'] ?? null, DentalCase::find($arguments['case'] ?? null)))
             ->action(function (array $arguments, array $data) {
                 $case = DentalCaseResource::getEloquentQuery()->find($arguments['case'] ?? null);
                 $transition = $arguments['transition'] ?? null;
@@ -268,7 +286,7 @@ class CaseBoard extends Page
                         'labUpdate' => CaseWorkflow::labUpdate($case, $data['note']),
                         'labDispatched' => CaseWorkflow::labDispatched($case, $data['note'] ?? null),
                         'labImpressionProblem' => CaseWorkflow::labImpressionProblem($case, $data['note']),
-                        'clinicReceived' => CaseWorkflow::clinicReceived($case, $data['note'] ?? null),
+                        'clinicReceived' => CaseWorkflow::clinicReceived($case, $data['note'] ?? null, isset($data['assignee_id']) ? (int) $data['assignee_id'] : null),
                         'bookAppointment' => CaseWorkflow::bookAppointment($case, $data),
                         'noShow' => CaseWorkflow::visitResult($case, 'no_show', null, $data['note'] ?? null),
                         'revision' => CaseWorkflow::visitResult($case, 'attended', 'revision_requested', $data['note']),
@@ -301,7 +319,7 @@ class CaseBoard extends Page
         };
     }
 
-    protected function transitionSchema(?string $transition): array
+    protected function transitionSchema(?string $transition, ?DentalCase $case = null): array
     {
         $note = fn (bool $required = false, string $label = 'Notes') => Textarea::make('note')
             ->label($label)
@@ -327,6 +345,7 @@ class CaseBoard extends Page
                 $note(),
             ],
             'newJobOrder' => JobOrderFields::make(),
+            'clinicReceived' => [CaseActions::assigneeSelect($case?->branch_id), $note()],
             default => [$note()],
         };
     }

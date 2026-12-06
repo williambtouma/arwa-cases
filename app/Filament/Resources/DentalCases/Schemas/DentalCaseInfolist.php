@@ -49,6 +49,25 @@ class DentalCaseInfolist
                     ->since()
                     ->tooltip(fn (DentalCase $record) => $record->status_changed_at?->format('d/m/Y H:i'))
                     ->columnSpan(2),
+                TextEntry::make('assignedTo.name')
+                    ->label('Responsible (reception)')
+                    ->icon('heroicon-o-user-circle')
+                    ->weight('bold')
+                    ->placeholder('Assigned when received from lab')
+                    ->columnSpan(2),
+                TextEntry::make('assigned_at')
+                    ->label('Responsible since')
+                    ->dateTime('d/m/Y H:i')
+                    ->placeholder('-')
+                    ->columnSpan(2),
+                TextEntry::make('follow_up_issue')
+                    ->label('Follow-up alert')
+                    ->state(fn (DentalCase $record) => $record->followUpIssue())
+                    ->color('danger')
+                    ->icon('heroicon-o-exclamation-triangle')
+                    ->weight('bold')
+                    ->visible(fn (DentalCase $record) => $record->followUpIssue() !== null)
+                    ->columnSpanFull(),
                 TextEntry::make('patient.name')->label('Patient'),
                 TextEntry::make('patient.file_number')->label('File #')->placeholder('-'),
                 TextEntry::make('patient.phone')->label('Mobile')->placeholder('-')

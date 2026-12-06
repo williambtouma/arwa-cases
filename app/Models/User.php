@@ -85,6 +85,17 @@ class User extends Authenticatable implements FilamentUser
         return $this->type === UserType::Lab;
     }
 
+    public function isReception(): bool
+    {
+        return $this->type === UserType::Reception;
+    }
+
+    /** الكيسات اللي هو مسؤول عنها */
+    public function assignedCases(): HasMany
+    {
+        return $this->hasMany(DentalCase::class, 'assigned_to');
+    }
+
     public function isClinicStaff(): bool
     {
         return in_array($this->type, [UserType::Reception, UserType::Nurse], true);

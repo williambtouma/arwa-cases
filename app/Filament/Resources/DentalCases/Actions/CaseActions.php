@@ -46,6 +46,7 @@ class CaseActions
             static::receiveTransfer(),
 
             ActionGroup::make([
+                static::reassign(),
                 static::requestTransfer(),
                 static::cancelTransfer(),
                 static::cancelCase(),
@@ -114,10 +115,15 @@ class CaseActions
             ->label('Received from lab')
             ->icon('heroicon-o-check-badge')
             ->color('success')
-            ->visible(fn (DentalCase $record) => static::isClinic() && static::joStatusIn($record, [JobOrderStatus::Dispatched]))
-            ->modalDescription('Confirm the clinic received the finished work from the lab delivery.')
-            ->schema([static::note()])
-            ->action(static::run(fn (DentalCase $record, array $data) => CaseWorkflow::clinicReceived($record, $data['note'] ?? null), 'Received - now book an appointment'));
+            ->visible(fn (DentalCase $record) => static::isReception() && static::joStatusIn($record, [JobOrderStatus::Dispatched]))
+            ->modalDescription(fn () => auth()->user()?->isAdmin()
+                ? 'Confirm the clinic received the work, and choose the reception employee responsible until fitting.'
+                : 'Confirm the clinic received the finished work. You will be responsible for this case until fitting.')
+            ->schema(fn (DentalCase $record) => [static::assigneeSelect($record->branch_id), static::note()])
+            ->action(static::run(
+                fn (DentalCase $record, array $data) => CaseWorkflow::clinicReceived($record, $data['note'] ?? null, isset($data['assignee_id']) ? (int) $data['assignee_id'] : null),
+                'Received - now book an appointment'
+            ));
     }
 
     protected static function bookAppointment(): Action
@@ -126,7 +132,7 @@ class CaseActions
             ->label(fn (DentalCase $record) => $record->status === CaseStatus::AppointmentScheduled ? 'Reschedule' : 'Book appointment')
             ->icon('heroicon-o-calendar-days')
             ->color('primary')
-            ->visible(fn (DentalCase $record) => static::isClinic() && in_array($record->status, [CaseStatus::AwaitingAppointment, CaseStatus::AppointmentScheduled], true))
+            ->visible(fn (DentalCase $record) => static::isReception() && in_array($record->status, [CaseStatus::AwaitingAppointment, CaseStatus::AppointmentScheduled], true))
             ->fillForm(fn (DentalCase $record) => ['doctor_id' => $record->doctor_id])
             ->schema([
                 DateTimePicker::make('scheduled_at')
@@ -151,7 +157,7 @@ class CaseActions
             ->label('Confirm appointment')
             ->icon('heroicon-o-phone')
             ->color('info')
-            ->visible(fn (DentalCase $record) => static::isClinic() && $record->status === CaseStatus::AppointmentScheduled)
+            ->visible(fn (DentalCase $record) => static::isReception() && $record->status === CaseStatus::AppointmentScheduled)
             ->schema([
                 ToggleButtons::make('confirmation')
                     ->label('Result of the confirmation call')
@@ -180,7 +186,7 @@ class CaseActions
             ->label('Visit result')
             ->icon('heroicon-o-clipboard-document-check')
             ->color('success')
-            ->visible(fn (DentalCase $record) => static::isClinic() && $record->status === CaseStatus::AppointmentScheduled)
+            ->visible(fn (DentalCase $record) => static::isReception() && $record->status === CaseStatus::AppointmentScheduled)
             ->schema([
                 ToggleButtons::make('attendance')
                     ->label('Did the patient attend?')
@@ -214,7 +220,7 @@ class CaseActions
             ->label(fn (DentalCase $record) => $record->status === CaseStatus::ImpressionProblem ? 'New job order (new impression)' : 'New job order (revision)')
             ->icon('heroicon-o-document-plus')
             ->color('warning')
-            ->visible(fn (DentalCase $record) => static::isClinic() && in_array($record->status, [CaseStatus::RevisionRequested, CaseStatus::ImpressionProblem], true))
+            ->visible(fn (DentalCase $record) => static::canCreateJobOrders() && in_array($record->status, [CaseStatus::RevisionRequested, CaseStatus::ImpressionProblem], true))
             ->modalWidth(Width::SixExtraLarge)
             ->modalDescription('By default it goes to the same lab. You can choose another lab.')
             ->fillForm(function (DentalCase $record) {
@@ -238,7 +244,7 @@ class CaseActions
         return Action::make('requestTransfer')
             ->label('Transfer to another branch')
             ->icon('heroicon-o-arrows-right-left')
-            ->visible(fn (DentalCase $record) => static::isClinic() && $record->status->canTransfer())
+            ->visible(fn (DentalCase $record) => static::isReception() && $record->status->canTransfer())
             ->modalDescription('The receiving branch must confirm receipt before the case continues.')
             ->schema([
                 Select::make('to_branch_id')
@@ -265,7 +271,7 @@ class CaseActions
             ->icon('heroicon-o-building-office-2')
             ->color('success')
             ->visible(function (DentalCase $record) {
-                if ($record->status !== CaseStatus::InTransfer || ! static::isClinic()) {
+                if ($record->status !== CaseStatus::InTransfer || ! static::isReception()) {
                     return false;
                 }
 
@@ -275,8 +281,11 @@ class CaseActions
                 return $user->isAdmin() || $user->worksAtBranch($toBranchId);
             })
             ->modalDescription(fn (DentalCase $record) => 'Confirm that ' . ($record->pendingTransfer?->toBranch?->name ?? 'the branch') . ' received this case.')
-            ->schema([static::note()])
-            ->action(static::run(fn (DentalCase $record, array $data) => CaseWorkflow::receiveTransfer($record, $data['note'] ?? null), 'Transfer received'));
+            ->schema(fn (DentalCase $record) => [static::assigneeSelect($record->pendingTransfer?->to_branch_id), static::note()])
+            ->action(static::run(
+                fn (DentalCase $record, array $data) => CaseWorkflow::receiveTransfer($record, $data['note'] ?? null, isset($data['assignee_id']) ? (int) $data['assignee_id'] : null),
+                'Transfer received - you are now responsible'
+            ));
     }
 
     protected static function cancelTransfer(): Action
@@ -299,6 +308,25 @@ class CaseActions
     }
 
     // ================= الإدارة =================
+
+    protected static function reassign(): Action
+    {
+        return Action::make('reassign')
+            ->label('Change responsible employee')
+            ->icon('heroicon-o-user-circle')
+            ->visible(fn (DentalCase $record) => (auth()->user()?->isAdmin() ?? false)
+                && $record->status->isOpen()
+                && ($record->assigned_to !== null || in_array($record->status, CaseStatus::pendingFollowUp(), true)))
+            ->modalDescription(fn (DentalCase $record) => 'Currently: ' . ($record->assignedTo?->name ?? 'nobody'))
+            ->schema(fn (DentalCase $record) => [
+                static::assigneeSelect($record->branch_id, forAdminOnly: false),
+                static::note(required: true, label: 'Reason', name: 'reason'),
+            ])
+            ->action(static::run(
+                fn (DentalCase $record, array $data) => CaseWorkflow::reassign($record, (int) $data['assignee_id'], $data['reason']),
+                'Responsible employee changed'
+            ));
+    }
 
     protected static function cancelCase(): Action
     {
@@ -330,12 +358,45 @@ class CaseActions
         return $user->isLab() && $record->currentJobOrder?->lab_id === $user->lab_id;
     }
 
-    /** موظفين العيادة (استقبال / تمريض / أدمن). الطبيب اطلاع فقط */
-    public static function isClinic(): bool
+    /** متابعة الكيس (استلام، مواعيد، تركيب، تحويل): الاستقبال والأدمن فقط */
+    public static function isReception(): bool
     {
         $user = auth()->user();
 
-        return $user !== null && ! $user->isLab() && ! $user->isDoctor();
+        return $user !== null && ($user->isReception() || $user->isAdmin());
+    }
+
+    /** فتح كيس وجوب أوردر جديد: الاستقبال والتمريض والأدمن */
+    public static function canCreateJobOrders(): bool
+    {
+        $user = auth()->user();
+
+        return $user !== null && ($user->isReception() || $user->isClinicStaff() || $user->isAdmin());
+    }
+
+    /** للتوافق مع الكود القديم */
+    public static function isClinic(): bool
+    {
+        return static::isReception();
+    }
+
+    /**
+     * اختيار موظف الاستقبال المسؤول. بيبيّن للأدمن بس (الاستقبال بيصير هو المسؤول تلقائياً).
+     * الأولوية لموظفين الفرع، وإذا ما في حدا بالفرع بيبيّن كل الاستقبال.
+     */
+    public static function assigneeSelect(?int $branchId, bool $forAdminOnly = true): Select
+    {
+        return Select::make('assignee_id')
+            ->label('Responsible reception employee')
+            ->options(function () use ($branchId) {
+                $query = User::query()->where('type', UserType::Reception)->where('is_active', true)->orderBy('name');
+                $atBranch = (clone $query)->whereHas('branches', fn ($q) => $q->whereKey($branchId))->pluck('name', 'id');
+
+                return $atBranch->isNotEmpty() ? $atBranch : $query->pluck('name', 'id');
+            })
+            ->searchable()
+            ->required()
+            ->visible(fn () => ! $forAdminOnly || (auth()->user()?->isAdmin() ?? false));
     }
 
     protected static function joStatusIn(DentalCase $record, array $statuses): bool

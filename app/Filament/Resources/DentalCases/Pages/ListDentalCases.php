@@ -23,6 +23,14 @@ class ListDentalCases extends ListRecords
     public function getTabs(): array
     {
         return [
+            'mine' => Tab::make('My cases')
+                ->icon('heroicon-o-user-circle')
+                ->visible(fn () => auth()->user()?->isReception() ?? false)
+                ->modifyQueryUsing(fn (Builder $query) => $query->open()->where('assigned_to', auth()->id())),
+            'late' => Tab::make('Late follow-up')
+                ->icon('heroicon-o-exclamation-triangle')
+                ->visible(fn () => (auth()->user()?->isReception() || auth()->user()?->isAdmin()) ?? false)
+                ->modifyQueryUsing(fn (Builder $query) => $query->needsAttention()),
             'open' => Tab::make('Open')
                 ->modifyQueryUsing(fn (Builder $query) => $query->open()),
             'at_lab' => Tab::make('At lab')
@@ -43,6 +51,6 @@ class ListDentalCases extends ListRecords
 
     public function getDefaultActiveTab(): string|int|null
     {
-        return 'open';
+        return (auth()->user()?->isReception() ?? false) ? 'mine' : 'open';
     }
 }

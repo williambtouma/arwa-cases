@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\AppointmentAttendance;
+use App\Enums\AppointmentConfirmation;
 use App\Enums\CaseStatus;
 use App\Enums\TransferStatus;
 use Illuminate\Database\Eloquent\Model;
@@ -20,7 +22,7 @@ class DentalCase extends Model
     use LogsActivity, SoftDeletes;
 
     protected $fillable = [
-        'case_number', 'patient_id', 'doctor_id', 'branch_id', 'status', 'notes',
+        'case_number', 'patient_id', 'doctor_id', 'assigned_to', 'assigned_at', 'branch_id', 'status', 'notes',
         'opened_by', 'status_changed_at', 'closed_at', 'closed_by',
     ];
 
@@ -29,6 +31,7 @@ class DentalCase extends Model
         return [
             'status' => CaseStatus::class,
             'status_changed_at' => 'datetime',
+            'assigned_at' => 'datetime',
             'closed_at' => 'datetime',
         ];
     }
@@ -102,7 +105,56 @@ class DentalCase extends Model
         ]);
     }
 
+    /**
+     * هل الكيس متأخر بالمتابعة؟ بيرجع وصف المشكلة أو null
+     * (نفس المدد اللي بتنبعت عليها التنبيهات - config/cases.php)
+     */
+    public function followUpIssue(): ?string
+    {
+        $c = config('cases.alerts');
+
+        if ($this->status === CaseStatus::AwaitingAppointment) {
+            $days = min($c['book_appointment_within_days'], $c['rebook_after_no_show_days']);
+
+            if ($this->status_changed_at?->lte(now()->subDays($days))) {
+                return 'No appointment for ' . $this->status_changed_at->diffForHumans(null, true);
+            }
+        }
+
+        if ($this->status === CaseStatus::AppointmentScheduled) {
+            $appointment = $this->pendingAppointment;
+
+            if ($appointment) {
+                if ($appointment->scheduled_at->lte(now()->subHours($c['visit_result_after_hours']))) {
+                    return 'Visit result not recorded';
+                }
+
+                if ($appointment->confirmation !== AppointmentConfirmation::Confirmed
+                    && $appointment->scheduled_at->isFuture()
+                    && $appointment->scheduled_at->lte(now()->addHours($c['confirm_before_hours']))) {
+                    return 'Appointment not confirmed';
+                }
+            }
+        }
+
+        return null;
+    }
+
     // ---------- العلاقات ----------
+
+    /** موظف الاستقبال المسؤول عن الكيس من الاستلام للتركيب */
+    public function assignedTo(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_to');
+    }
+
+    /** الموعد اللي لسا ما صار (آخر موعد محجوز) */
+    public function pendingAppointment(): HasOne
+    {
+        return $this->hasOne(Appointment::class)
+            ->where('attendance', AppointmentAttendance::Pending)
+            ->latestOfMany();
+    }
 
     public function patient(): BelongsTo
     {
@@ -178,6 +230,23 @@ class DentalCase extends Model
         return $query->whereIn('status', CaseStatus::pendingFollowUp());
     }
 
+    /** كيسات متأخرة بالمتابعة (نفس شروط followUpIssue) */
+    public function scopeNeedsAttention($query)
+    {
+        $c = config('cases.alerts');
+        $days = min($c['book_appointment_within_days'], $c['rebook_after_no_show_days']);
+
+        return $query->where(function ($q) use ($c, $days) {
+            $q->where(fn ($a) => $a->where('status', CaseStatus::AwaitingAppointment)
+                ->where('status_changed_at', '<=', now()->subDays($days)))
+                ->orWhere(fn ($b) => $b->where('status', CaseStatus::AppointmentScheduled)
+                    ->whereHas('appointments', fn ($ap) => $ap->where('attendance', AppointmentAttendance::Pending)
+                        ->where(fn ($w) => $w->where('scheduled_at', '<=', now()->subHours($c['visit_result_after_hours']))
+                            ->orWhere(fn ($u) => $u->where('confirmation', '!=', AppointmentConfirmation::Confirmed)
+                                ->whereBetween('scheduled_at', [now(), now()->addHours($c['confirm_before_hours'])])))));
+        });
+    }
+
     /** واقفة بنفس المرحلة أكتر من عدد أيام معين */
     public function scopeStuckFor($query, int $days)
     {
@@ -188,7 +257,7 @@ class DentalCase extends Model
     {
         return LogOptions::defaults()
             ->useLogName('cases')
-            ->logOnly(['patient_id', 'doctor_id', 'branch_id', 'status', 'notes'])
+            ->logOnly(['patient_id', 'doctor_id', 'assigned_to', 'branch_id', 'status', 'notes'])
             ->logOnlyDirty()
             ->dontLogEmptyChanges();
     }

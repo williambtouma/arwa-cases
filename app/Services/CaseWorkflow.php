@@ -14,6 +14,7 @@ use App\Models\Branch;
 use App\Models\BranchTransfer;
 use App\Models\DentalCase;
 use App\Models\JobOrder;
+use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -76,9 +77,15 @@ class CaseWorkflow
 
     // ============ العيادة ============
 
-    public static function clinicReceived(DentalCase $case, ?string $note = null): void
+    /**
+     * الاستقبال استلم الشغل من المخبر، والموظف اللي استلم بيصير المسؤول عن الكيس للتركيب.
+     * إذا الأدمن هو اللي استلم (عن حدا غايب)، لازم يختار موظف الاستقبال المسؤول.
+     */
+    public static function clinicReceived(DentalCase $case, ?string $note = null, ?int $assigneeId = null): void
     {
-        DB::transaction(function () use ($case, $note) {
+        $assignee = self::resolveAssignee($assigneeId);
+
+        DB::transaction(function () use ($case, $note, $assignee) {
             $jo = self::currentJobOrder($case, [JobOrderStatus::Dispatched]);
 
             $jo->update([
@@ -87,6 +94,25 @@ class CaseWorkflow
                 'received_at_clinic_by' => auth()->id(),
             ]);
             $case->moveTo(CaseStatus::AwaitingAppointment, 'clinic.received', $note, $jo);
+
+            self::assign($case, $assignee, 'case.assigned', 'Responsible: ' . $assignee->name);
+        });
+    }
+
+    /**
+     * الأدمن بيحوّل المسؤولية لموظف استقبال تاني (مثلاً إجازة)
+     */
+    public static function reassign(DentalCase $case, int $userId, string $reason): void
+    {
+        if (! $case->status->isOpen()) {
+            throw new RuntimeException('Case is closed.');
+        }
+
+        $user = self::resolveAssignee($userId);
+        $previous = $case->assignedTo?->name ?? 'nobody';
+
+        DB::transaction(function () use ($case, $user, $previous, $reason) {
+            self::assign($case, $user, 'case.reassigned', "From {$previous} to {$user->name}: {$reason}");
         });
     }
 
@@ -233,11 +259,13 @@ class CaseWorkflow
         });
     }
 
-    public static function receiveTransfer(DentalCase $case, ?string $note = null): void
+    public static function receiveTransfer(DentalCase $case, ?string $note = null, ?int $assigneeId = null): void
     {
         self::assertStatus($case, [CaseStatus::InTransfer]);
 
-        DB::transaction(function () use ($case, $note) {
+        $assignee = self::resolveAssignee($assigneeId);
+
+        DB::transaction(function () use ($case, $note, $assignee) {
             $transfer = self::pendingTransfer($case);
 
             $transfer->update([
@@ -251,6 +279,9 @@ class CaseWorkflow
             $case->unsetRelation('branch');
 
             $case->moveTo($transfer->previous_status, 'transfer.received', $note);
+
+            // المسؤولية بتنتقل لموظف الاستقبال بالفرع الجديد
+            self::assign($case, $assignee, 'case.reassigned', 'Responsible at ' . $case->branch?->name . ': ' . $assignee->name);
         });
     }
 
@@ -286,6 +317,33 @@ class CaseWorkflow
     }
 
     // ============ مساعدات ============
+
+    /**
+     * المسؤول: موظف الاستقبال الحالي، أو الموظف اللي اختاره الأدمن
+     */
+    protected static function resolveAssignee(?int $assigneeId): User
+    {
+        $current = auth()->user();
+
+        if ($assigneeId === null && $current?->isReception()) {
+            return $current;
+        }
+
+        $user = $assigneeId ? User::query()->whereKey($assigneeId)->where('is_active', true)->first() : null;
+
+        if (! $user || ! $user->isReception()) {
+            throw new RuntimeException('Choose the reception employee who will be responsible for this case.');
+        }
+
+        return $user;
+    }
+
+    protected static function assign(DentalCase $case, User $user, string $event, string $note): void
+    {
+        $case->forceFill(['assigned_to' => $user->id, 'assigned_at' => now()])->save();
+        $case->setRelation('assignedTo', $user);
+        $case->logEvent($event, $note, $case->currentJobOrder);
+    }
 
     protected static function currentJobOrder(DentalCase $case, array $allowedStatuses): JobOrder
     {

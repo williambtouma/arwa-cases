@@ -21,7 +21,7 @@ class DentalCasesTable
         return $table
             ->defaultSort('created_at', 'desc')
             ->modifyQueryUsing(fn (Builder $query) => $query->with([
-                'patient', 'doctor', 'branch', 'currentJobOrder.lab',
+                'patient', 'doctor', 'branch', 'assignedTo', 'pendingAppointment', 'currentJobOrder.lab',
             ]))
             ->columns([
                 TextColumn::make('case_number')
@@ -51,6 +51,11 @@ class DentalCasesTable
                     ->trueIcon('heroicon-o-bolt')
                     ->trueColor('danger')
                     ->falseIcon(null),
+                TextColumn::make('assignedTo.name')
+                    ->label('Responsible')
+                    ->placeholder('-')
+                    ->description(fn (DentalCase $record) => $record->followUpIssue())
+                    ->color(fn (DentalCase $record) => $record->followUpIssue() ? 'danger' : null),
                 TextColumn::make('doctor.name')
                     ->label('Doctor')
                     ->toggleable(),
@@ -87,6 +92,13 @@ class DentalCasesTable
                     ->label('Overdue at lab')
                     ->toggle()
                     ->query(fn (Builder $query) => $query->whereHas('jobOrders', fn (Builder $q) => $q->overdue())),
+                SelectFilter::make('assigned_to')
+                    ->label('Responsible')
+                    ->relationship('assignedTo', 'name', fn (Builder $query) => $query->where('type', UserType::Reception)),
+                Filter::make('needs_attention')
+                    ->label('Late follow-up only')
+                    ->toggle()
+                    ->query(fn (Builder $query) => $query->needsAttention()),
                 Filter::make('urgent')
                     ->label('Urgent only')
                     ->toggle()

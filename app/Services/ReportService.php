@@ -3,7 +3,11 @@
 namespace App\Services;
 
 use App\Enums\JobOrderStatus;
+use App\Enums\CaseStatus;
+use App\Enums\UserType;
+use App\Models\CaseAlert;
 use App\Models\CaseStageLog;
+use App\Models\DentalCase;
 use App\Models\JobOrder;
 use App\Models\Lab;
 use App\Models\User;
@@ -96,5 +100,50 @@ class ReportService
 
             return $row;
         })->filter(fn (array $row) => $row['user'] !== null)->sortByDesc('total')->values();
+    }
+    /**
+     * متابعة المسؤولين: أداء كل موظف استقبال بالكيسات اللي هو مسؤول عنها
+     */
+    public static function assigneePerformance(Carbon $from, Carbon $to): Collection
+    {
+        $start = $from->copy()->startOfDay();
+        $end = $to->copy()->endOfDay();
+
+        return User::query()
+            ->where('type', UserType::Reception)
+            ->with('branches')
+            ->orderBy('name')
+            ->get()
+            ->map(function (User $user) use ($start, $end) {
+                $open = DentalCase::query()->open()->where('assigned_to', $user->id);
+                $late = DentalCase::query()->open()->where('assigned_to', $user->id)->needsAttention();
+
+                $fitted = DentalCase::query()
+                    ->where('assigned_to', $user->id)
+                    ->where('status', CaseStatus::Closed)
+                    ->whereBetween('closed_at', [$start, $end])
+                    ->get(['assigned_at', 'closed_at']);
+
+                $days = $fitted
+                    ->filter(fn (DentalCase $c) => $c->assigned_at && $c->closed_at)
+                    ->map(fn (DentalCase $c) => $c->assigned_at->diffInHours($c->closed_at) / 24);
+
+                $alerts = CaseAlert::query()
+                    ->where('assignee_id', $user->id)
+                    ->whereBetween('created_at', [$start, $end])
+                    ->get(['type']);
+
+                return [
+                    'user' => $user,
+                    'open' => $open->count(),
+                    'late_now' => $late->count(),
+                    'fitted' => $fitted->count(),
+                    'avg_days' => $days->count() ? round($days->avg(), 1) : null,
+                    'alerts' => $alerts->count(),
+                    'alerts_by_type' => $alerts->countBy('type')->all(),
+                ];
+            })
+            ->filter(fn (array $row) => $row['user']->is_active || $row['open'] > 0 || $row['fitted'] > 0)
+            ->values();
     }
 }
